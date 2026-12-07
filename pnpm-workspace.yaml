@@ -1,5 +1,6 @@
 packages:
   - excalidraw-app
+  - room-storage
   - packages/*
   - examples/*
 
@@ -18,6 +19,7 @@ minimumReleaseAgeExclude:
 # dependencies allowed to run install scripts (pnpm blocks them by default)
 allowBuilds:
   "@parcel/watcher": true
+  classic-level: true
   core-js: true
   esbuild: true
   protobufjs: true

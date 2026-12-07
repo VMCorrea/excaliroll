@@ -3,22 +3,29 @@ services:
     build:
       context: .
       args:
-        - NODE_ENV=development
-    container_name: excalidraw
+        VITE_APP_ROOM_STORAGE: leveldb
+        VITE_APP_WS_SERVER_URL: ""
     ports:
       - "3000:80"
-    restart: on-failure
-    stdin_open: true
-    healthcheck:
-      disable: true
     environment:
-      - NODE_ENV=development
+      NGINX_ENTRYPOINT_LOCAL_RESOLVERS: "1"
+    depends_on:
+      - relay
+      - room-storage
     volumes:
-      - ./:/opt/node_app/app:delegated
-      - ./package.json:/opt/node_app/package.json
-      - ./pnpm-lock.yaml:/opt/node_app/pnpm-lock.yaml
-      - ./pnpm-workspace.yaml:/opt/node_app/pnpm-workspace.yaml
-      - notused:/opt/node_app/app/node_modules
+      - ./room-storage/nginx.conf:/etc/nginx/templates/default.conf.template:ro
+
+  relay:
+    image: docker.io/excalidraw/excalidraw-room:sha-03ff435
+
+  room-storage:
+    build:
+      context: .
+      dockerfile: room-storage/Dockerfile
+    environment:
+      ROOM_STORAGE_DIRECTORY: /data
+    volumes:
+      - room-data:/data
 
 volumes:
-  notused:
+  room-data:

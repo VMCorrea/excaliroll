@@ -1,3 +1,7 @@
+# Excaliroll
+
+Virtual tabletop para RPG de mesa, baseado no Excalidraw.
+
 <p align="center">
   <a href="https://excalidraw.com" target="_blank" rel="noopener">
     <picture>
@@ -163,3 +167,28 @@ If you like the project, you can become a sponsor at [Open Collective](https://o
 Last but not least, we're thankful to these companies for offering their services for free:
 
 [![Vercel](./.github/assets/vercel.svg)](https://vercel.com) [![Sentry](./.github/assets/sentry.svg)](https://sentry.io) [![Crowdin](./.github/assets/crowdin.svg)](https://crowdin.com)
+
+## Testar salas do Excaliroll com LevelDB
+
+Na raiz do projeto, rode `podman compose up --build` e abra
+`http://localhost:3000`. Inicie uma sessão de colaboração e abra o mesmo convite
+em outro perfil de navegador. Importe uma imagem, faça edições nos dois
+perfis e reabra a sala pelo convite depois de reiniciar com
+`podman compose restart room-storage`.
+
+O Compose usa o relay oficial do Excalidraw para Socket.IO. O serviço
+`room-storage` grava as cenas no LevelDB e as imagens em arquivos no volume
+`room-data`. A cena e as imagens são criptografadas no navegador. Mantenha
+uma instância de armazenamento por volume e use HTTPS para acesso fora de
+localhost.
+
+A configuração de build `VITE_APP_ROOM_STORAGE=leveldb` ativa esse backend
+para salas ao vivo. Ambientes que continuam usando Firebase conservam as
+salas antigas. Para levar uma mesa antiga ao novo backend, exporte o desenho
+em um arquivo `.excalidraw`, importe-o e gere um novo convite. A exportação
+por link continua usando o serviço de compartilhamento original.
+
+Para desenvolver fora do Compose com o relay em `localhost:3002`, rode
+`pnpm --filter @excaliroll/room-storage start` em um terminal e
+`VITE_APP_ROOM_STORAGE=leveldb pnpm start` em outro. O Vite encaminha
+`/room-storage/` para a API em `localhost:3003`.

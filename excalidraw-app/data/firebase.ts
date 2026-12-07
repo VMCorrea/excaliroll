@@ -1,6 +1,5 @@
 import { reconcileElements } from "@excalidraw/excalidraw";
-import { MIME_TYPES, toBrandedType } from "@excalidraw/common";
-import { decompressData } from "@excalidraw/excalidraw/data/encode";
+import { toBrandedType } from "@excalidraw/common";
 import {
   encryptData,
   decryptData,
@@ -14,15 +13,11 @@ import type {
   FileId,
   OrderedExcalidrawElement,
 } from "@excalidraw/element/types";
-import type {
-  AppState,
-  BinaryFileData,
-  BinaryFileMetadata,
-  DataURL,
-} from "@excalidraw/excalidraw/types";
+import type { AppState } from "@excalidraw/excalidraw/types";
 
 import { FILE_CACHE_MAX_AGE_SEC } from "../app_constants";
 
+import { loadEncryptedFiles } from "./encryptedFiles";
 import { getSyncableElements } from "./syncable";
 
 import type Portal from "../collab/Portal";
@@ -274,49 +269,14 @@ export const loadFromFirebase = async (
   return elements;
 };
 
-export const loadFilesFromFirebase = async (
+export const loadFilesFromFirebase = (
   prefix: string,
   decryptionKey: string,
-  filesIds: readonly FileId[],
-) => {
-  const loadedFiles: BinaryFileData[] = [];
-  const erroredFiles = new Map<FileId, true>();
-
-  await Promise.all(
-    [...new Set(filesIds)].map(async (id) => {
-      try {
-        const url = `https://firebasestorage.googleapis.com/v0/b/${
-          FIREBASE_CONFIG.storageBucket
-        }/o/${encodeURIComponent(prefix.replace(/^\//, ""))}%2F${id}`;
-        const response = await fetch(`${url}?alt=media`);
-        if (response.status < 400) {
-          const arrayBuffer = await response.arrayBuffer();
-
-          const { data, metadata } = await decompressData<BinaryFileMetadata>(
-            new Uint8Array(arrayBuffer),
-            {
-              decryptionKey,
-            },
-          );
-
-          const dataURL = new TextDecoder().decode(data) as DataURL;
-
-          loadedFiles.push({
-            mimeType: metadata.mimeType || MIME_TYPES.binary,
-            id,
-            dataURL,
-            created: metadata?.created || Date.now(),
-            lastRetrieved: metadata?.created || Date.now(),
-          });
-        } else {
-          erroredFiles.set(id, true);
-        }
-      } catch (error: any) {
-        erroredFiles.set(id, true);
-        console.error(error);
-      }
-    }),
-  );
-
-  return { loadedFiles, erroredFiles };
-};
+  fileIds: readonly FileId[],
+) =>
+  loadEncryptedFiles(decryptionKey, fileIds, (id) => {
+    const url = `https://firebasestorage.googleapis.com/v0/b/${
+      FIREBASE_CONFIG.storageBucket
+    }/o/${encodeURIComponent(prefix.replace(/^\//, ""))}%2F${id}`;
+    return fetch(`${url}?alt=media`);
+  });

@@ -71,6 +71,10 @@ import {
   updateStaleImageStatuses,
 } from "../data/FileManager";
 import { FileStatusStore } from "../data/fileStatusStore";
+import {
+  createLevelRoomStorage,
+  useLevelRoomStorage,
+} from "../data/levelRoomStorage";
 import { LocalData } from "../data/LocalData";
 import {
   isSavedToFirebase,
@@ -131,12 +135,25 @@ export interface CollabAPI {
 
 interface CollabProps {
   excalidrawAPI: ExcalidrawImperativeAPI;
+  appContainerRef: React.RefObject<HTMLDivElement | null>;
 }
 
 class Collab extends PureComponent<CollabProps, CollabState> {
   portal: Portal;
   fileManager: FileManager;
   excalidrawAPI: CollabProps["excalidrawAPI"];
+
+  private levelStorage = createLevelRoomStorage(
+    () => this.props.appContainerRef.current?.ownerDocument.defaultView,
+  );
+
+  private sceneStorage = useLevelRoomStorage
+    ? this.levelStorage
+    : {
+        isSaved: isSavedToFirebase,
+        load: loadFromFirebase,
+        save: saveToFirebase,
+      };
   activeIntervalId: number | null;
   idleTimeoutId: number | null;
 
@@ -163,7 +180,9 @@ class Collab extends PureComponent<CollabProps, CollabState> {
           throw new AbortError();
         }
 
-        return loadFilesFromFirebase(`files/rooms/${roomId}`, roomKey, fileIds);
+        return useLevelRoomStorage
+          ? this.levelStorage.loadFiles(roomId, roomKey, fileIds)
+          : loadFilesFromFirebase(`files/rooms/${roomId}`, roomKey, fileIds);
       },
       saveFiles: async ({ addedFiles }) => {
         const { roomId, roomKey } = this.portal;
@@ -171,14 +190,17 @@ class Collab extends PureComponent<CollabProps, CollabState> {
           throw new AbortError();
         }
 
-        const { savedFiles, erroredFiles } = await saveFilesToFirebase({
-          prefix: `${FIREBASE_STORAGE_PREFIXES.collabFiles}/${roomId}`,
-          files: await encodeFilesForUpload({
-            files: addedFiles,
-            encryptionKey: roomKey,
-            maxBytes: FILE_UPLOAD_MAX_BYTES,
-          }),
+        const files = await encodeFilesForUpload({
+          files: addedFiles,
+          encryptionKey: roomKey,
+          maxBytes: FILE_UPLOAD_MAX_BYTES,
         });
+        const { savedFiles, erroredFiles } = useLevelRoomStorage
+          ? await this.levelStorage.saveFiles(roomId, roomKey, files)
+          : await saveFilesToFirebase({
+              prefix: `${FIREBASE_STORAGE_PREFIXES.collabFiles}/${roomId}`,
+              files,
+            });
 
         return {
           savedFiles: savedFiles.reduce(
@@ -311,11 +333,11 @@ class Collab extends PureComponent<CollabProps, CollabState> {
     if (
       this.isCollaborating() &&
       (this.fileManager.shouldPreventUnload(syncableElements) ||
-        !isSavedToFirebase(this.portal, syncableElements))
+        !this.sceneStorage.isSaved(this.portal, syncableElements))
     ) {
       // this won't run in time if user decides to leave the site, but
       //  the purpose is to run in immediately after user decides to stay
-      this.saveCollabRoomToFirebase(syncableElements);
+      this.saveCollabRoom(syncableElements);
 
       if (import.meta.env.VITE_APP_DISABLE_PREVENT_UNLOAD !== "true") {
         preventUnload(event);
@@ -327,12 +349,12 @@ class Collab extends PureComponent<CollabProps, CollabState> {
     }
   });
 
-  saveCollabRoomToFirebase = async (
+  saveCollabRoom = async (
     syncableElements: readonly SyncableExcalidrawElement[],
   ) => {
     syncableElements = cloneJSON(syncableElements);
     try {
-      const storedElements = await saveToFirebase(
+      const storedElements = await this.sceneStorage.save(
         this.portal,
         syncableElements,
         this.excalidrawAPI.getAppState(),
@@ -371,11 +393,11 @@ class Collab extends PureComponent<CollabProps, CollabState> {
 
   stopCollaboration = (keepRemoteState = true) => {
     this.queueBroadcastAllElements.cancel();
-    this.queueSaveToFirebase.cancel();
+    this.queueRoomSave.cancel();
     this.loadImageFiles.cancel();
     this.resetErrorIndicator(true);
 
-    this.saveCollabRoomToFirebase(
+    this.saveCollabRoom(
       getSyncableElements(
         this.excalidrawAPI.getSceneElementsIncludingDeleted(),
       ),
@@ -538,7 +560,7 @@ class Collab extends PureComponent<CollabProps, CollabState> {
 
     try {
       this.portal.socket = this.portal.open(
-        socketIOClient(import.meta.env.VITE_APP_WS_SERVER_URL, {
+        socketIOClient(import.meta.env.VITE_APP_WS_SERVER_URL || "/", {
           transports: ["websocket", "polling"],
         }),
         roomId,
@@ -571,7 +593,7 @@ class Collab extends PureComponent<CollabProps, CollabState> {
         captureUpdate: CaptureUpdateAction.NEVER,
       });
 
-      this.saveCollabRoomToFirebase(getSyncableElements(elements));
+      this.saveCollabRoom(getSyncableElements(elements));
     }
 
     // fallback in case you're not alone in the room but still don't receive
@@ -607,7 +629,7 @@ class Collab extends PureComponent<CollabProps, CollabState> {
               const reconciledElements =
                 this._reconcileElements(remoteElements);
               this.handleRemoteSceneUpdate(reconciledElements);
-              // noop if already resolved via init from firebase
+              // noop if already resolved from storage
               scenePromise.resolve({
                 elements: reconciledElements,
                 scrollToContent: true,
@@ -738,7 +760,7 @@ class Collab extends PureComponent<CollabProps, CollabState> {
       this.excalidrawAPI.resetScene();
 
       try {
-        const elements = await loadFromFirebase(
+        const elements = await this.sceneStorage.load(
           roomLinkData.roomId,
           roomLinkData.roomKey,
           this.portal.socket,
@@ -977,7 +999,7 @@ class Collab extends PureComponent<CollabProps, CollabState> {
 
   syncElements = (elements: readonly OrderedExcalidrawElement[]) => {
     this.broadcastElements(elements);
-    this.queueSaveToFirebase();
+    this.queueRoomSave();
   };
 
   queueBroadcastAllElements = throttle(() => {
@@ -994,10 +1016,10 @@ class Collab extends PureComponent<CollabProps, CollabState> {
     this.setLastBroadcastedOrReceivedSceneVersion(newVersion);
   }, SYNC_FULL_SCENE_INTERVAL_MS);
 
-  queueSaveToFirebase = throttle(
+  queueRoomSave = throttle(
     () => {
       if (this.portal.socketInitialized) {
-        this.saveCollabRoomToFirebase(
+        this.saveCollabRoom(
           getSyncableElements(
             this.excalidrawAPI.getSceneElementsIncludingDeleted(),
           ),

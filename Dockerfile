@@ -1,4 +1,4 @@
-FROM --platform=${BUILDPLATFORM} node:24@sha256:8530f76a96d88820d288761f022e318970dda93d01536919fbc16076b7983e63 AS build
+FROM --platform=${BUILDPLATFORM} docker.io/library/node:24@sha256:8530f76a96d88820d288761f022e318970dda93d01536919fbc16076b7983e63 AS build
 
 WORKDIR /opt/node_app
 
@@ -20,10 +20,12 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     --config.fetch-timeout=600000
 
 ARG NODE_ENV=production
+ARG VITE_APP_ROOM_STORAGE
+ARG VITE_APP_WS_SERVER_URL
 
 RUN npm_config_target_arch=${TARGETARCH} pnpm build:app:docker
 
-FROM nginx:stable-alpine-slim@sha256:2c605dbeab79a6b2a63340474fe58119d0ef95bdc4b1f41df0aa689659b3d13b
+FROM docker.io/library/nginx:stable-alpine-slim@sha256:2c605dbeab79a6b2a63340474fe58119d0ef95bdc4b1f41df0aa689659b3d13b
 
 COPY --from=build /opt/node_app/excalidraw-app/build /usr/share/nginx/html
 

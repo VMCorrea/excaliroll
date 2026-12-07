@@ -1,0 +1,12 @@
+{
+  "name": "@excaliroll/room-storage",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test server.test.mjs"
+  },
+  "dependencies": {
+    "classic-level": "3.0.0"
+  }
+}

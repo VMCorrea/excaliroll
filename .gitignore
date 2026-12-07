@@ -25,3 +25,5 @@ dev-dist
 html
 meta*.json
 .claude
+
+/room-storage/data/

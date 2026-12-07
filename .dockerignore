@@ -5,6 +5,7 @@
 !.npmrc
 !.prettierrc
 !excalidraw-app/
+!room-storage/
 !package.json
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
@@ -15,6 +16,7 @@
 
 # keep (sub)sub directories at the end to exclude from explicit included
 # e.g. ./packages/excalidraw/{dist,node_modules}
+room-storage/data
 **/build
 **/dist
 **/node_modules
